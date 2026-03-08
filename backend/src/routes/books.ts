@@ -1,0 +1,234 @@
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { BookService } from '../services/book.js';
+import { validate } from '../plugins/validate.js';
+import {
+  bookSearchSchema,
+  addBookSchema,
+  updateBookSchema,
+  bookListSchema,
+  addUserBookSchema,
+  updateUserBookSchema,
+  idParamSchema,
+} from '../types/schemas.js';
+import { successResponse, createPaginationInfo } from '../utils/response.js';
+import { requireFamily } from '../plugins/auth.js';
+
+export default async function bookRoutes(fastify: FastifyInstance) {
+  const bookService = new BookService(fastify);
+
+  // Search external books
+  fastify.get(
+    '/search',
+    { preHandler: validate({ query: bookSearchSchema }) },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { q } = request.query as { q: string };
+      
+      const books = await bookService.searchExternalBooks(q);
+      
+      return successResponse(reply, { books });
+    }
+  );
+
+  // Get family books (with pagination)
+  fastify.get(
+    '/',
+    { preHandler: validate({ query: bookListSchema }) },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!request.user) {
+        return reply.code(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
+        });
+      }
+      
+      const { family_id, page, limit, status } = request.query as any;
+      
+      // Check if user belongs to the requested family
+      if (request.user.familyId !== family_id) {
+        return reply.code(403).send({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Access denied' },
+        });
+      }
+      
+      const { books, total } = await bookService.getBooks({
+        familyId: family_id,
+        page,
+        limit,
+        status,
+        userId: request.user.userId,
+      });
+      
+      return successResponse(
+        reply,
+        { books },
+        createPaginationInfo(page, limit, total)
+      );
+    }
+  );
+
+  // Add book to family
+  fastify.post(
+    '/',
+    { preHandler: validate({ body: addBookSchema }) },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!request.user) {
+        return reply.code(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
+        });
+      }
+      
+      const hasFamily = await requireFamily(request, reply);
+      if (!hasFamily) return;
+      
+      const bookData = request.body as any;
+      
+      const book = await bookService.addBook({
+        ...bookData,
+        familyId: request.user.familyId!,
+        addedBy: request.user.userId,
+      });
+      
+      return successResponse(reply, { book }, undefined, 201);
+    }
+  );
+
+  // Get single book
+  fastify.get('/:id', async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!request.user) {
+      return reply.code(401).send({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
+      });
+    }
+    
+    const { id } = request.params as { id: string };
+    const bookId = parseInt(id);
+    
+    const hasFamily = await requireFamily(request, reply);
+    if (!hasFamily) return;
+    
+    const book = await bookService.getBook(bookId, request.user.familyId!);
+    
+    return successResponse(reply, { book });
+  });
+
+  // Update book
+  fastify.put(
+    '/:id',
+    { preHandler: validate({ params: idParamSchema, body: updateBookSchema }) },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!request.user) {
+        return reply.code(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
+        });
+      }
+      
+      const { id } = request.params as { id: number };
+      const updates = request.body as any;
+      
+      const hasFamily = await requireFamily(request, reply);
+      if (!hasFamily) return;
+      
+      const book = await bookService.updateBook(id, request.user.familyId!, updates);
+      
+      return successResponse(reply, { book });
+    }
+  );
+
+  // Delete book
+  fastify.delete('/:id', async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!request.user) {
+      return reply.code(401).send({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
+      });
+    }
+    
+    const { id } = request.params as { id: string };
+    const bookId = parseInt(id);
+    
+    const hasFamily = await requireFamily(request, reply);
+    if (!hasFamily) return;
+    
+    await bookService.deleteBook(bookId, request.user.familyId!, request.user.userId);
+    
+    return successResponse(reply, { message: 'Book deleted successfully' });
+  });
+
+  // ===== User Books (My Reading List) =====
+
+  // Add book to my reading list
+  fastify.post(
+    '/my-books',
+    { preHandler: validate({ body: addUserBookSchema }) },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!request.user) {
+        return reply.code(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
+        });
+      }
+      
+      const { book_id, status } = request.body as any;
+      
+      const hasFamily = await requireFamily(request, reply);
+      if (!hasFamily) return;
+      
+      // Verify book belongs to user's family
+      await bookService.getBook(book_id, request.user.familyId!);
+      
+      const userBook = await bookService.addToUserBooks({
+        userId: request.user.userId,
+        bookId: book_id,
+        status,
+      });
+      
+      return successResponse(reply, { userBook }, undefined, 201);
+    }
+  );
+
+  // Update reading progress
+  fastify.put(
+    '/my-books/:id',
+    { preHandler: validate({ params: idParamSchema, body: updateUserBookSchema }) },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!request.user) {
+        return reply.code(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
+        });
+      }
+      
+      const { id } = request.params as { id: number };
+      const updates = request.body as any;
+      
+      const userBook = await bookService.updateUserBook(id, request.user.userId, updates);
+      
+      return successResponse(reply, { userBook });
+    }
+  );
+
+  // Get my reading list
+  fastify.get('/my-books/list', async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!request.user) {
+      return reply.code(401).send({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
+      });
+    }
+    
+    const result = await fastify.pg.query(
+      `SELECT ub.*, b.title, b.author, b.cover
+       FROM user_books ub
+       JOIN books b ON ub.book_id = b.id
+       WHERE ub.user_id = $1
+       ORDER BY ub.updated_at DESC`,
+      [request.user.userId]
+    );
+    
+    return successResponse(reply, { books: result.rows });
+  });
+}
