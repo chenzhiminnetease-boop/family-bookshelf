@@ -2,8 +2,12 @@ import type { FastifyInstance } from 'fastify';
 import type { User, Family, JwtPayload } from '../types/index.js';
 import { hashPassword, comparePassword } from '../utils/password.js';
 import { config } from '../config/index.js';
-import jwt from 'jsonwebtoken';
 import { throwNotFound } from '../plugins/error-handler.js';
+
+// Use fastify-jwt for token generation
+async function generateToken(payload: JwtPayload, fastify: FastifyInstance): Promise<string> {
+  return fastify.jwt.sign(payload);
+}
 
 export class AuthService {
   constructor(private fastify: FastifyInstance) {}
@@ -47,9 +51,7 @@ export class AuthService {
       familyId: user.family_id,
     };
     
-    const token = jwt.sign(payload, config.jwt.secret, {
-      expiresIn: config.jwt.expiresIn,
-    });
+    const token = await generateToken(payload, this.fastify);
     
     // Remove password_hash from response
     delete user.password_hash;

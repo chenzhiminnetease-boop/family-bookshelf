@@ -55,7 +55,7 @@ export class BookService {
         rating: book.rating?.average,
       })) || [];
     } catch (err) {
-      this.fastify.log.error('Book search error:', err);
+      this.fastify.log.error(err);
       return [];
     }
   }
@@ -115,25 +115,25 @@ export class BookService {
       LEFT JOIN user_books ub ON b.id = ub.book_id
     `;
     let countQuery = 'SELECT COUNT(DISTINCT b.id) FROM books b';
-    const params: any[] = [familyId];
+    const queryParams: any[] = [familyId];
     const whereConditions = ['b.family_id = $1'];
     
     if (status && userId) {
-      query += ` AND ub.user_id = $${params.length + 1}`;
-      params.push(userId);
-      whereConditions.push(`EXISTS (SELECT 1 FROM user_books ub2 WHERE ub2.book_id = b.id AND ub2.user_id = $${params.length} AND ub2.status = $${params.length + 1})`);
-      params.push(status);
+      query += ` AND ub.user_id = $${queryParams.length + 1}`;
+      whereConditions.push(`EXISTS (SELECT 1 FROM user_books ub2 WHERE ub2.book_id = b.id AND ub2.user_id = $${queryParams.length} AND ub2.status = $${queryParams.length + 1})`);
+      queryParams.push(userId);
+      queryParams.push(status);
     }
     
     query = query.replace('WHERE b.family_id = $1', `WHERE ${whereConditions.join(' AND ')}`);
     countQuery += ` WHERE ${whereConditions.join(' AND ')}`;
     
-    query += ` ORDER BY b.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-    params.push(limit, offset);
+    query += ` ORDER BY b.created_at DESC LIMIT $${queryParams.length + 1} OFFSET $${queryParams.length + 2}`;
+    queryParams.push(limit, offset);
     
     const [booksResult, countResult] = await Promise.all([
-      this.fastify.pg.query(query, params),
-      this.fastify.pg.query(countQuery, params.slice(0, -2)),
+      this.fastify.pg.query(query, queryParams),
+      this.fastify.pg.query(countQuery, queryParams.slice(0, -2)),
     ]);
     
     const result = {

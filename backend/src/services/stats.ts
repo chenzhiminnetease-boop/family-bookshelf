@@ -304,7 +304,7 @@ export class StatsService {
     totalBooks: number;
     booksByStatus: { to_read: number; reading: number; finished: number };
     reviewsWritten: number;
-    averageRating: number | null;
+    averageRating: string | null;
   }> {
     const [booksResult, reviewsResult] = await Promise.all([
       this.fastify.pg.query(
@@ -330,12 +330,14 @@ export class StatsService {
       totalBooks += parseInt(row.count);
     }
     
+    const avgRating = reviewsResult.rows[0].avg_rating;
+    
     return {
       totalBooks,
       booksByStatus,
       reviewsWritten: parseInt(reviewsResult.rows[0].count),
-      averageRating: reviewsResult.rows[0].avg_rating 
-        ? parseFloat(reviewsResult.rows[0].avg_rating).toFixed(1)
+      averageRating: avgRating 
+        ? parseFloat(avgRating).toFixed(1)
         : null,
     };
   }
