@@ -11,6 +11,9 @@ export const authenticate: FastifyPluginAsync = fp(async (fastify: FastifyInstan
       '/api/auth/login',
       '/api/auth/register',
       '/api/health',
+      '/health',
+      '/api/books/search',
+      '/',
       '/documentation',
       '/docs',
     ];
