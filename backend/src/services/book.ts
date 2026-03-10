@@ -8,16 +8,31 @@ export class BookService {
 
   // External book search
   async searchExternalBooks(query: string): Promise<any[]> {
+    // Mock mode for demo (no API key needed)
+    if (!process.env.GOOGLE_BOOKS_API_KEY) {
+      console.log('Using mock books (no API key)');
+      return this.getMockBooks(query);
+    }
+    
     try {
       // Try Google Books API first
       const apiKey = process.env.GOOGLE_BOOKS_API_KEY;
       let url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=10`;
       if (apiKey) url += `&key=${apiKey}`;
       
+      console.log('Fetching Google Books API:', url);
       const response = await fetch(url);
-      const data = await response.json();
+      console.log('Response status:', response.status);
       
-      if (data.items) {
+      if (!response.ok) {
+        console.error('Google Books API error:', response.status, response.statusText);
+        throw new Error(`HTTP ${response.status}`);
+      }
+      
+      const data = await response.json();
+      console.log('Got data with items:', data.items?.length || 0);
+      
+      if (data.items && data.items.length > 0) {
         return data.items.map((item: any) => ({
           isbn: item.volumeInfo.industryIdentifiers?.find((id: any) => id.type === 'ISBN_13')?.identifier ||
                 item.volumeInfo.industryIdentifiers?.find((id: any) => id.type === 'ISBN_10')?.identifier,
@@ -31,11 +46,76 @@ export class BookService {
         }));
       }
       
+      console.log('No items found, falling back to Douban');
       // Fallback to Douban API
       return this.searchDouban(query);
-    } catch {
+    } catch (err) {
+      console.error('Error searching external books:', err);
       return this.searchDouban(query);
     }
+  }
+  
+  // Mock books for demo
+  private getMockBooks(query: string): any[] {
+    const mockDatabase: Record<string, any[]> = {
+      '三体': [{
+        isbn: '9787536692930',
+        title: '三体',
+        author: '刘慈欣',
+        publisher: '重庆出版社',
+        cover: 'https://img1.doubanio.com/view/subject/l/public/s2768378.jpg',
+        description: '文化大革命如火如荼进行的同时，军方探寻外星文明的绝秘计划"红岸工程"取得了突破性进展...',
+        rating: 8.9,
+        pageCount: 302
+      }],
+      '活着': [{
+        isbn: '9787506365437',
+        title: '活着',
+        author: '余华',
+        publisher: '作家出版社',
+        cover: 'https://img1.doubanio.com/view/subject/l/public/s2383680.jpg',
+        description: '《活着》讲述了农村人福贵悲惨的人生遭遇。',
+        rating: 9.4,
+        pageCount: 195
+      }],
+      '百年孤独': [{
+        isbn: '9787544253994',
+        title: '百年孤独',
+        author: '加西亚·马尔克斯',
+        publisher: '南海出版公司',
+        cover: 'https://img1.doubanio.com/view/subject/l/public/s6384944.jpg',
+        description: '《百年孤独》是魔幻现实主义文学的代表作...',
+        rating: 9.3,
+        pageCount: 360
+      }],
+      '人类简史': [{
+        isbn: '9787508647357',
+        title: '人类简史',
+        author: '尤瓦尔·赫拉利',
+        publisher: '中信出版社',
+        cover: 'https://img1.doubanio.com/view/subject/l/public/s27814883.jpg',
+        description: '十万年前，地球上至少有六种不同的人...',
+        rating: 9.1,
+        pageCount: 440
+      }],
+    };
+    
+    // Return mock data if exact match found, otherwise return generic mock
+    if (mockDatabase[query]) {
+      return mockDatabase[query];
+    }
+    
+    // Return a generic mock book for unknown titles
+    return [{
+      isbn: '9780000000000',
+      title: query,
+      author: '未知作者',
+      publisher: '未知出版社',
+      cover: '',
+      description: `关于《${query}》的图书信息`,
+      rating: 0,
+      pageCount: 0
+    }];
   }
 
   private async searchDouban(query: string): Promise<any[]> {

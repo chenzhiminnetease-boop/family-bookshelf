@@ -251,4 +251,102 @@ export default async function bookRoutes(fastify: FastifyInstance) {
     
     return successResponse(reply, { books: result.rows });
   });
+
+  // ===== Batch Operations =====
+
+  // Batch search books (no auth required - public route)
+  fastify.post('/batch-search', async (request: FastifyRequest, reply: FastifyReply) => {
+    const { titles } = request.body as { titles: string[] };
+    
+    if (!titles || !Array.isArray(titles) || titles.length === 0) {
+      return reply.code(400).send({
+        success: false,
+        error: { code: 'BAD_REQUEST', message: 'titles array is required' },
+      });
+    }
+    
+    // Limit to 20 books at a time
+    const limitedTitles = titles.slice(0, 20);
+    
+    const results = await Promise.all(
+      limitedTitles.map(async (title) => {
+        try {
+          const books = await bookService.searchExternalBooks(title);
+          if (books && books.length > 0) {
+            // Return the first (best) match
+            return {
+              title,
+              matched: true,
+              book: books[0],
+            };
+          }
+          return {
+            title,
+            matched: false,
+            error: '未找到匹配的图书',
+          };
+        } catch (err) {
+          return {
+            title,
+            matched: false,
+            error: '搜索失败',
+          };
+        }
+      })
+    );
+    
+    return successResponse(reply, { results });
+  });
+
+  // Batch create books
+  fastify.post('/batch-create', async (request: FastifyRequest, reply: FastifyReply) => {
+    // @ts-ignore
+    if (!request.user) {
+      return reply.code(401).send({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
+      });
+    }
+    
+    const hasFamily = await requireFamily(request, reply);
+    if (!hasFamily) return;
+    
+    const { books } = request.body as { books: any[] };
+    
+    if (!books || !Array.isArray(books) || books.length === 0) {
+      return reply.code(400).send({
+        success: false,
+        error: { code: 'BAD_REQUEST', message: 'books array is required' },
+      });
+    }
+    
+    const added: any[] = [];
+    const failed: any[] = [];
+    
+    for (const bookData of books) {
+      try {
+        // @ts-ignore
+        const book = await bookService.addBook({
+          ...bookData,
+          // @ts-ignore
+          familyId: request.user.familyId,
+          // @ts-ignore
+          addedBy: request.user.userId,
+        });
+        added.push(book);
+      } catch (err) {
+        failed.push({ book: bookData, error: (err as Error).message });
+      }
+    }
+    
+    return successResponse(reply, { 
+      added, 
+      failed,
+      summary: {
+        total: books.length,
+        success: added.length,
+        failed: failed.length,
+      }
+    }, undefined, 201);
+  });
 }

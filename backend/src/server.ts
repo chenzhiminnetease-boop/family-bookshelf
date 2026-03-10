@@ -14,6 +14,7 @@ import authRoutes from './routes/auth.js';
 import bookRoutes from './routes/books.js';
 import reviewRoutes from './routes/reviews.js';
 import statsRoutes from './routes/stats.js';
+import familyRoutes from './routes/families.js';
 
 const app = Fastify({
   logger: {
@@ -90,6 +91,7 @@ app.register(authRoutes, { prefix: '/api/auth' });
 app.register(bookRoutes, { prefix: '/api/books' });
 app.register(reviewRoutes, { prefix: '/api' });
 app.register(statsRoutes, { prefix: '/api/stats' });
+app.register(familyRoutes, { prefix: '/api/families' });
 
 // Start server
 try {

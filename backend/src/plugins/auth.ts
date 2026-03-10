@@ -13,12 +13,22 @@ export const authenticate: FastifyPluginAsync = fp(async (fastify: FastifyInstan
       '/api/health',
       '/health',
       '/api/books/search',
+      '/api/books/batch-search',
+      '/api/books/batch-create',
       '/',
       '/documentation',
       '/docs',
     ];
     
-    if (publicRoutes.some(route => request.url.startsWith(route))) {
+    const isPublic = publicRoutes.some(route => {
+      const matches = request.url === route || request.url.startsWith(route + '?') || request.url.startsWith(route + '/');
+      if (matches) {
+        console.log(`Route ${request.url} matches public route ${route}`);
+      }
+      return matches;
+    });
+    
+    if (isPublic) {
       return;
     }
 
@@ -34,12 +44,13 @@ export const authenticate: FastifyPluginAsync = fp(async (fastify: FastifyInstan
         });
       }
 
-      const token = authHeader.substring(7);
+      // Verify JWT token
       const decoded = await request.jwtVerify<JwtPayload>();
       
       // @ts-ignore - Extend request with user
       request.user = decoded;
     } catch (err) {
+      console.error('JWT verification error:', err);
       return reply.code(401).send({
         success: false,
         error: {
